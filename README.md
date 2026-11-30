@@ -1171,3 +1171,7 @@ NeurIPS Datasets and Benchmarks, 2021.
 ```
 
 The project code and implementation described in this README are separate from the LoveDA data license. Verify third-party package licenses and dataset terms before distributing derivatives or trained models.
+
+#  
+###### Cezary Pietruszyński ∙ [LinkedIn](https://www.linkedin.com/in/cezary-pietruszynski-tkd/)
+_Yrazec is just Cezary but reversed!_
