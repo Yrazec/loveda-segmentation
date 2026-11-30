@@ -13,15 +13,7 @@
 
 ## Overview
 
-Abstract available: ![Semantic Segmentation of Remote Sensing Images Using DeepLabV3+: A Comparative Study of Cross-Entropy and Dice Loss](/abstract/Semantic Segmentation of Remote Sensing Images Using DeepLabV3+ - A Comparative Study of Cross-Entropy and Dice Loss.pdf)
-
-Abstract available: [Semantic Segmentation of Remote Sensing Images Using DeepLabV3+: A Comparative Study of Cross-Entropy and Dice Loss](/abstract/Semantic Segmentation of Remote Sensing Images Using DeepLabV3+ - A Comparative Study of Cross-Entropy and Dice Loss.pdf)
-
-<iframe
-  src="/abstract/Semantic Segmentation of Remote Sensing Images Using DeepLabV3+ - A Comparative Study of Cross-Entropy and Dice Loss.pdf"
-  width="100%"
-  height="600px">
-</iframe>
+Abstract available: **_/abstract/Semantic Segmentation of Remote Sensing Images Using DeepLabV3+ - A Comparative Study of Cross-Entropy and Dice Loss.pdf_**
 
 This project analyzes the LoveDA land-cover dataset and implements a PyTorch-based semantic-segmentation pipeline using DeepLabV3+ with a ResNet-50 encoder. It covers dataset inspection, deterministic subset selection, image preprocessing, model training, metric calculation, domain evaluation, and prediction visualization.
 
