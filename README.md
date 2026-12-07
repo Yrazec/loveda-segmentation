@@ -2,14 +2,35 @@
 
 ## Table of Contents
 
+- [Overview](#overview)
+- [Project Status](#project-status)
 - [Data Analysis](#data-analysis)
 - [Environment Configuration](#environment-configuration)
+  - [Project Structure](#project-structure)
+  - [Hardware](#hardware)
+  - [Quick Start](#quick-start)
 - [Preparing the LoveDA Dataset](#preparing-the-loveda-dataset)
 - [Dataset Verification](#dataset-verification)
 - [Selection of Experimental Subsets](#selection-of-experimental-subsets)
 - [Adding Transformations and a DataLoader](#adding-transformations-and-a-dataloader)
 - [DeepLabV3+ ResNet50 + Cross Entropy + Dice Loss](#deeplabv3-resnet50--cross-entropy--dice-loss)
+  - [Baseline Training](#baseline-training-20-epochs)
+  - [CE + Dice Training](#ce--dice-training)
+  - [Experiment Comparison](#experiment-comparison)
+  - [Urban/Rural Evaluation](#urbanrural-evaluation)
 - [Limitations and Reproducibility](#limitations-and-reproducibility)
+- [Conclusion](#conclusion)
+- [Reproducible Execution Sequence](#reproducible-execution-sequence)
+- [Data License and Citation](#data-license-and-citation)
+- [Q&A](#qa)
+  - [Architecture Selection](#1-architecture-selection)
+  - [Choice of Loss Function](#2-choice-of-loss-function)
+  - [Dice Loss Implementation](#3-dice-loss-implementation)
+  - [Training Stability](#4-training-stability)
+  - [Class Distribution and Results](#5-class-distribution-and-results)
+  - [How mIoU Is Calculated](#6-how-miou-is-calculated)
+  - [Verifying the Improvement](#7-verifying-the-improvement)
+  - [Training Time](#8-training-time)
 
 ## Overview
 
@@ -1087,7 +1108,7 @@ The generated charts are saved under `reports/figures/`.
 
 #### Class IoU Chart
 
-The largest improvements occurred for **Barren**, **Agriculture**, **Road**, and **Building**. **Water** recorded the largest decline. Dice loss improved IoU for exactly 4 of the 7 classes: **Building**, **Road**, **Barren**, and **Agriculture**. The remaining three classes—Background, **Water**, and **Forest** - decreased.
+The largest improvements occurred for **Barren**, **Agriculture**, **Road**, and **Building**. **Water** recorded the largest decline. Dice loss improved IoU for exactly 4 of the 7 classes: **Building**, **Road**, **Barren**, and **Agriculture**. The remaining three classes-Background, **Water**, and **Forest** - decreased.
 
 #### Domain mIoU Chart
 
@@ -1171,6 +1192,70 @@ NeurIPS Datasets and Benchmarks, 2021.
 ```
 
 The project code and implementation described in this README are separate from the LoveDA data license. Verify third-party package licenses and dataset terms before distributing derivatives or trained models.
+
+## Q&A
+
+### 1. Architecture Selection
+
+**Q: Why did you choose DeepLabV3+ with a ResNet-50 encoder, and did you consider other segmentation architectures?**
+
+First of all, I chose this tech stack because I have commercial experience with it.
+
+Secondly, DeepLabV3+ was chosen because it combines an encoder-decoder structure with atrous spatial pyramid pooling, which is suitable for remote-sensing scenes containing objects of very different scales. ResNet-50 provides pretrained ImageNet features and a practical compromise between capacity and GPU memory. It was also easy to reproduce with `segmentation-models-pytorch`.
+
+Other architectures such as U-Net, HRNet, SegFormer, or a lighter ResNet-based decoder were reasonable alternatives, but they were not implemented or compared in this repository. Therefore, the current result shows that DeepLabV3+ works for this subset; it does not prove that it is the best architecture for LoveDA.
+
+### 2. Choice of Loss Function
+
+**Q: Why combine Cross-Entropy Loss and Dice Loss, and why was the Dice Loss weight set to 1.0? What would changing it affect?**
+
+Cross-Entropy provides stable pixel-wise supervision and is well suited to the 7-class labels, while Dice loss directly optimizes overlap and can give more attention to medium- and small-area regions. The combined objective is `CE + 1.0 * Dice`.
+
+A weight of `1.0` was selected as a simple, balanced starting point. Lowering the weight moves the objective closer to CE, potentially preserving more stable pixel classification but retaining less Dice-driven shape/overlap benefit. Increasing it strengthens overlap and class-imbalance effects, but may reduce pixel-level calibration or introduce more local noise. The result should be considered an initial weight choice rather than an established optimum.
+
+### 3. Dice Loss Implementation
+
+**Q: Did you deliberately include all seven classes in Dice Loss, including classes absent from a batch, and what are the consequences?**
+
+Yes, the implementation is explicitly multiclass and averages a Dice term over `num_classes=7`. It therefore includes absent classes. With no positive reference pixels, the target sum is zero, but the probability sum and smoothing term still contribute. An absent class is not silently ignored: Dice becomes approximately `smooth / (predicted_area + smooth)`, and `1-Dice` penalizes false-positive probability for that class.
+
+This can be useful as a regularizing pressure against false positives, but with batch size 2 and random 512 x 512 crops, class coverage may vary strongly from batch to batch. A cropped batch can contain few or no examples of rare classes, causing noisy gradients and making absent-class updates unstable. Masking or only averaging present classes would reduce this batch-dependent noise, although it could weaken supervision for rare classes; a common alternative is `max(union, eps)`-style reduction or present-class averaging.
+
+### 4. Training Stability
+
+**Q: What could cause the large mIoU fluctuations, including the baseline drop from about 0.394 to 0.210 in epoch 9, and how could stability be improved?**
+
+Likely contributors are the very small 200-image training subset, a batch size of 2, random 512 x 512 crops, and evaluation on only 80 validation images. The baseline validation loss spike to `6.0768` in epoch 9 coincides with the mIoU collapse, suggesting a poor optimization state or unrepresentative validation batch, rather than evidence of a systematic trend by itself. AdamW has no scheduler or warmup in the scripts, and mixed-precision training can also make a sensitive run less stable.
+
+Stability could be improved with larger effective batches and more crop diversity, gradient clipping, cosine or step learning-rate scheduling, a warmup stage, stronger/less aggressive augmentation, and cosine annealing. I would also apply early stopping and keep the best checkpoint based on a smoothed validation metric, while recording several training runs per configuration.
+
+### 5. Class Distribution and Results
+
+**Q: Is there a relationship between class distribution and the IoU changes from adding Dice Loss, particularly Road and Building in Rural and the Water drop?**
+
+There is a plausible relationship. Rural is underrepresented for Building and Road in the training distribution-2.48% and 1.92% of pixels, respectively-while the two classes improve strongly in Rural by `+0.1249` and `+0.1630`. Dice loss adds a region-overlap objective that can help rare, spatially coherent classes. Urban also improves for Road and contains a much larger Road share (8.81% training pixels), although the observed gain is smaller (`+0.0368`).
+
+Water has a low training share in Urban (2.34%) but a higher one in Rural (8.31%). It falls in Rural by `−0.0945` while its Urban IoU is almost unchanged (`−0.0042`). This is not a simple “frequent classes improve” pattern: class confusion, domain appearance, the crop distribution, and the new loss trade-off can shift probability mass toward classes that gain overlap. The observed Water decline is therefore consistent with redistribution under a multiclass overlap objective, but it does not prove Dice caused it in isolation.
+
+### 6. How mIoU Is Calculated
+
+**Q: Why does whole-validation mIoU differ from the arithmetic mean of Urban and Rural mIoU despite 40 images in each domain?**
+
+The two domain scores are macro means obtained independently from each domain's confusion matrix. The whole-validation score is computed after pooling all 80 images into one confusion matrix. The implementation accumulates true positives and class-level unions over every pixel, then averages the present-class IoUs. Equal image counts do not imply equal numbers of valid pixels or equal class unions: Urban and Rural have different class proportions and domain-specific union sizes. The pooled IoU is therefore a weighted outcome at the pixel/confusion-matrix level, not the average of the two domain mIoU values.
+
+### 7. Verifying the Improvement
+
+**Q: How would you design further experiments to confirm whether the improvement comes from Dice Loss rather than training randomness?**
+
+Run at least 5 independent seeds for each of CE-only and CE+Dice, keeping data, preprocessing, optimizer, epochs, and hardware settings identical except for the loss. Report mean and standard deviation or median and confidence intervals for final and best validation mIoU, and perform a paired or bootstrap comparison on the same seeds. The subset selection should also be fixed or repeated across 3-5 subset seeds to separate sampling variability from optimization randomness.
+
+The loss weight is another controlled variable: compare CE with Dice weights 0.25, 0.5, 1.0, and 2.0. Evaluate on a held-out full LoveDA validation split if possible, and keep best checkpoints or evaluate validation periodically rather than choosing only by the final epoch.
+
+### 8. Training Time
+
+**Q: How long did it take to train each model?**
+
+On an NVIDIA GeForce RTX 4060 using CUDA, the 20-epoch baseline Cross-Entropy training took `00:06:14` total (`00:06:12` for training and validation epochs), averaging about 18 seconds per epoch. The 20-epoch CE + Dice training took `00:06:25` total (`00:06:23` for epochs), averaging about 19 seconds per epoch. The additional Dice term added approximately 11 seconds to the complete run under these conditions.
 
 #  
 ###### Cezary Pietruszyński ∙ [LinkedIn](https://www.linkedin.com/in/cezary-pietruszynski-tkd/)
