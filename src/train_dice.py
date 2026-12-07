@@ -1,6 +1,7 @@
 import csv
 import pathlib
 import random
+import time
 
 import numpy
 import torch
@@ -30,6 +31,7 @@ from datasets.build import build_dataloaders
 from losses.segmentation_loss import CombinedLoss
 from metrics import SegmentationMetrics
 from models.deeplabv3plus import build_model
+from src.utils import Utils
 
 CHECKPOINT_DIR = pathlib.Path(CHECKPOINT_DIR, CE_DICE_DIR_NAME)
 
@@ -130,6 +132,8 @@ def main() -> None:
     history_path = pathlib.Path(REPORT_DIR, CE_DICE_HISTORY_FILENAME)
 
     best_miou = -1.0
+    training_started = time.perf_counter()
+    total_training_time = 0.0
 
     with open(history_path, "w", newline="") as file:
         writer = csv.writer(file)
@@ -148,6 +152,7 @@ def main() -> None:
         ])
 
         for epoch in range(1, EPOCHS + 1):
+            epoch_started = time.perf_counter()
             train_loss = train_one_epoch(
                 model=model,
                 loader=train_loader,
@@ -156,6 +161,12 @@ def main() -> None:
                 scaler=scaler
             )
             val_results = validate(model=model, loader=val_loader, criterion=criterion)
+
+            if DEVICE.type == CUDA_DEVICE_TYPE:
+                torch.cuda.synchronize()
+
+            epoch_elapsed = time.perf_counter() - epoch_started
+            total_training_time += epoch_elapsed
 
             miou = val_results[MIOU_SEGMENTATION]
             iou = val_results[IOU_PER_CLASS_COLUMN]
@@ -169,7 +180,11 @@ def main() -> None:
             ])
             file.flush()
 
-            print(f"Epoch [{epoch}/{EPOCHS}] Train Loss: {train_loss:.4f} | Val Loss: {val_results['val_loss']:.4f} | mIoU: {miou:.4f}")
+            print(" ".join([
+                f"Epoch [{epoch}/{EPOCHS}] Train Loss: {train_loss:.4f}",
+                f"| Val Loss: {val_results['val_loss']:.4f} | mIoU: {miou:.4f}",
+                f"| Epoch Time: {Utils.format_elapsed(seconds=epoch_elapsed)}"
+            ]))
 
             if miou > best_miou:
                 best_miou = miou
@@ -183,7 +198,15 @@ def main() -> None:
 
                 print("Saved new best model.")
 
-    print(f"\nTraining finished. Best mIoU: {best_miou:.4f}")
+    if DEVICE.type == CUDA_DEVICE_TYPE:
+        torch.cuda.synchronize()
+    total_elapsed = time.perf_counter() - training_started
+
+    print(" ".join([
+        f"\nTraining finished. Best mIoU: {best_miou:.4f}",
+        f"| Training Time: {Utils.format_elapsed(seconds=total_elapsed)}",
+        f"| Train+Validation Time: {Utils.format_elapsed(seconds=total_training_time)}"
+    ]))
 
 
 if __name__ == "__main__":
